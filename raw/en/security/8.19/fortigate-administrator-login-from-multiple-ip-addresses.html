@@ -46,7 +46,7 @@
 <div class="titlepage"><div><div>
 <div class="position-relative"><h2 class="title"><a id="fortigate-administrator-login-from-multiple-ip-addresses"></a>FortiGate Administrator Login from Multiple IP Addresses</h2><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/fortigate-administrator-login-from-multiple-ip-addresses.asciidoc">edit</a></div>
 </div></div></div>
-<p>This rule detects successful logins to the FortiGate management interface using the same Administrator account from multiple distinct source IP addresses within an 24-hour period. Administrator logins from multiple locations in a short time window may indicate credential sharing, compromised credentials, or unauthorized access and should be investigated.</p>
+<p>This rule detects successful logins to the FortiGate management interface using the same Administrator account on the same device from multiple distinct source IP addresses within a 24-hour period. Administrator logins from multiple locations in a short time window may indicate credential sharing, compromised credentials, or unauthorized access and should be investigated.</p>
 <p><span class="strong strong"><strong>Rule type</strong></span>: esql</p>
 <p><span class="strong strong"><strong>Rule indices</strong></span>: None</p>
 <p><span class="strong strong"><strong>Severity</strong></span>: high</p>
@@ -100,7 +100,7 @@ Rule Type: ES|QL
 </li>
 </ul>
 </div>
-<p><span class="strong strong"><strong>Version</strong></span>: 4</p>
+<p><span class="strong strong"><strong>Version</strong></span>: 5</p>
 <p><span class="strong strong"><strong>Rule authors</strong></span>:</p>
 <div class="ulist itemizedlist">
 <ul class="itemizedlist">
@@ -112,11 +112,12 @@ Elastic
 <p><span class="strong strong"><strong>Rule license</strong></span>: Elastic License v2</p>
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_investigation_guide_704"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/fortigate-administrator-login-from-multiple-ip-addresses.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_investigation_guide_715"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/fortigate-administrator-login-from-multiple-ip-addresses.asciidoc">edit</a></div>
 </div></div></div>
 <p><span class="strong strong"><strong>## Triage and Analysis</strong></span></p>
 <p><span class="strong strong"><strong>Investigating FortiGate Administrator Login from Multiple IP Addresses</strong></span></p>
-<p>This alert indicates that the same <span class="strong strong"><strong>Administrator</strong></span> account successfully logged in to the FortiGate management interface from <span class="strong strong"><strong>multiple distinct source IP addresses</strong></span> within an 24-hour period.</p>
+<p>This alert indicates that the same <span class="strong strong"><strong>Administrator</strong></span> account successfully logged in to the FortiGate management interface from <span class="strong strong"><strong>multiple distinct source IP addresses</strong></span> within a 24-hour period. Logins are grouped by <code class="literal">source.user.name</code> and the FortiGate device&#8217;s <code class="literal">observer.serial_number</code> so identical account names on different firewalls are evaluated separately.</p>
+<p>Repeated alerts for the same administrator, device, and complete source-IP set are suppressed for one hour. A change in the source-IP set can generate a new alert. If the device serial number is missing, logins are still evaluated by account within the missing-device group, but resulting alerts are not suppressed; confirm the affected device from the original events.</p>
 <p>Because FortiGate administrator credentials grant full control over network security infrastructure, this behavior may indicate credential compromise, account sharing, or misuse of administrative access.</p>
 <p><span class="strong strong"><strong>Investigation Steps</strong></span></p>
 <div class="ulist itemizedlist">
@@ -227,7 +228,7 @@ Monitor for additional signs of lateral movement or persistence.
 
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_rule_query_744"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/fortigate-administrator-login-from-multiple-ip-addresses.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_rule_query_757"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/fortigate-administrator-login-from-multiple-ip-addresses.asciidoc">edit</a></div>
 </div></div></div>
 <div class="pre_wrapper lang-js">
 <div class="console_code_copy" title="Copy to clipboard"></div>
@@ -242,16 +243,17 @@ Monitor for additional signs of lateral movement or persistence.
         Esql.max_timestamp = MAX(@timestamp),
         Esql.source_ip_values = VALUES(source.ip),
         Esql.message_values = VALUES(message),
-        Esql.source_geo_country_name_values = VALUES(source.geo.country_name) by source.user.name
+        Esql.source_geo_country_name_values = VALUES(source.geo.country_name) by source.user.name, observer.serial_number
 
-// last logon event timestamp is within 6m of the rule execution time to avoid duplicates
+// Require recent login activity; alert suppression handles repeated account/device/source-IP sets.
 | eval Esql.recent = DATE_DIFF("minute", Esql.max_timestamp, now())
 | where Esql.recent &lt;= 6 and Esql.logon_count &gt;= 2 and Esql.source_ip_count_distinct &gt;= 2
 
-// move dynamic fields to ECS equivalent for rule exceptions
+// Stabilize the complete source-IP set for suppression before selecting an IP for rule exceptions.
+| eval Esql.source_ip_values = MV_SORT(Esql.source_ip_values)
 | eval source.ip = MV_FIRST(Esql.source_ip_values)
 
-| keep source.ip, source.user.name, Esql.*</pre>
+| keep source.ip, source.user.name, observer.serial_number, Esql.*</pre>
 </div>
 <p><span class="strong strong"><strong>Framework</strong></span>: MITRE ATT&amp;CK<sup>TM</sup></p>
 <div class="ulist itemizedlist">

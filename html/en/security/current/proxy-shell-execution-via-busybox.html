@@ -115,7 +115,7 @@
 <div class="titlepage"><div><div>
 <div class="position-relative"><h2 class="title"><a id="proxy-shell-execution-via-busybox"></a>Proxy Shell Execution via Busybox</h2><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
 </div></div></div>
-<p>Detects the execution of a shell through Busybox. Attackers may use this technique to execute shells while attempting to evade detection.</p>
+<p>Identifies a shell executed as a BusyBox applet or spawned as a child of BusyBox. Adversaries may use BusyBox to proxy shell execution and evade controls that monitor direct shell binaries.</p>
 <p><span class="strong strong"><strong>Rule type</strong></span>: eql</p>
 <p><span class="strong strong"><strong>Rule indices</strong></span>:</p>
 <div class="ulist itemizedlist">
@@ -163,12 +163,6 @@ Data Source: Elastic Defend
 Resources: Investigation Guide
 </li>
 <li class="listitem">
-Noise: Low
-</li>
-<li class="listitem">
-Performance: Normal
-</li>
-<li class="listitem">
 Threat: Living off the Land
 </li>
 <li class="listitem">
@@ -179,7 +173,7 @@ Platform: Linux
 </li>
 </ul>
 </div>
-<p><span class="strong strong"><strong>Version</strong></span>: 2</p>
+<p><span class="strong strong"><strong>Version</strong></span>: 4</p>
 <p><span class="strong strong"><strong>Rule authors</strong></span>:</p>
 <div class="ulist itemizedlist">
 <ul class="itemizedlist">
@@ -191,7 +185,7 @@ Elastic
 <p><span class="strong strong"><strong>Rule license</strong></span>: Elastic License v2</p>
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_investigation_guide_1586"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_investigation_guide_1627"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
 </div></div></div>
 <pre class="literallayout">## Triage and analysis</pre>
 
@@ -261,7 +255,7 @@ Harden by enforcing noexec,nosuid,nodev mounts on /tmp and /var/tmp, constrainin
 
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_setup_1092"></a>Setup</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_setup_1130"></a>Setup</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
 </div></div></div>
 <p><span class="strong strong"><strong>Setup</strong></span></p>
 <p>This rule requires data coming in from Elastic Defend.</p>
@@ -319,27 +313,36 @@ For more details on Elastic Defend refer to the <a href="/guide/en/security/curr
 
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_rule_query_1659"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_rule_query_1716"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/proxy-shell-execution-via-busybox.asciidoc">edit</a></div>
 </div></div></div>
 <div class="pre_wrapper lang-js">
 <div class="console_code_copy" title="Copy to clipboard"></div>
-<pre class="programlisting prettyprint lang-js">process where host.os.type == "linux" and  event.type == "start" and event.action == "exec" and process.parent.name == "busybox" and
-process.name in ("bash", "dash", "sh", "tcsh", "csh", "zsh", "ksh", "fish") and
-process.command_line in ("bash", "bash-", "dash", "sh", "tcsh", "csh", "zsh", "ksh", "fish") and
-not (
-  process.args == "-c" or
-  process.parent.args : (
-    "crond", "/usr/sbin/crond", "/local-registrator.sh", "/var/atlassian/application-data/bamboo-agent*"
+<pre class="programlisting prettyprint lang-js">process where host.os.type == "linux" and event.type == "start" and event.action == "exec" and
+(
+  (
+    process.parent.name == "busybox" and
+    process.name in ("bash", "dash", "ash", "sh", "tcsh", "csh", "zsh", "ksh", "fish", "mksh") and
+    process.command_line in ("bash", "bash-", "dash", "ash", "sh", "tcsh", "csh", "zsh", "ksh", "fish", "mksh") and
+    not (
+      process.args == "-c" or
+      process.parent.args like (
+        "crond", "/usr/sbin/crond", "/local-registrator.sh", "/var/atlassian/application-data/bamboo-agent*"
+      ) or
+      process.parent.command_line in (
+        "sh /readonly-config/fix-split-brain.sh",
+        "/bin/sh -c /health-check.sh || bash -c 'kill -s 15 $(pidof siridb-server) &amp;&amp; (sleep 10; kill -s 9 $(pidof siridb-server))'"
+      ) or
+      process.command_line == "bash /etc/kafka/docker/run" or
+      process.parent.command_line like (
+        "/bin/sh -c apk add*", "/bin/sh -c crm-cron-enabled*", "udhcpc -n -p /run/udhcpc.*", "flock -x*"
+      ) or
+      process.working_directory == "/usr/share/grafana"
+    )
   ) or
-  process.parent.command_line in (
-    "sh /readonly-config/fix-split-brain.sh",
-    "/bin/sh -c /health-check.sh || bash -c 'kill -s 15 $(pidof siridb-server) &amp;&amp; (sleep 10; kill -s 9 $(pidof siridb-server))'"
-  ) or
-  process.command_line == "bash /etc/kafka/docker/run" or
-  process.parent.command_line like (
-    "/bin/sh -c apk add*", "/bin/sh -c crm-cron-enabled*", "udhcpc -n -p /run/udhcpc.*", "flock -x*"
-  ) or
-  process.working_directory == "/usr/share/grafana"
+  (
+    process.name == "busybox" and process.args_count == 2 and
+    process.args in ("sh", "ash")
+  )
 )</pre>
 </div>
 <p><span class="strong strong"><strong>Framework</strong></span>: MITRE ATT&amp;CK<sup>TM</sup></p>

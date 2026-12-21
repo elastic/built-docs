@@ -46,7 +46,7 @@
 <div class="titlepage"><div><div>
 <div class="position-relative"><h2 class="title"><a id="trap-signals-execution"></a>Trap Signals Execution</h2><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/trap-signals-execution.asciidoc">edit</a></div>
 </div></div></div>
-<p>Identify activity related where adversaries can include a trap command which then allows programs and shells to specify commands that will be executed upon receiving interrupt signals.</p>
+<p>Identifies trap signal handlers and Bash DEBUG traps that capture commands. Adversaries may use trap handlers for triggered execution or record Bash commands to collect credentials and other sensitive input.</p>
 <p><span class="strong strong"><strong>Rule type</strong></span>: eql</p>
 <p><span class="strong strong"><strong>Rule indices</strong></span>:</p>
 <div class="ulist itemizedlist">
@@ -90,6 +90,9 @@ Use Case: Threat Detection
 Tactic: Privilege Escalation
 </li>
 <li class="listitem">
+Tactic: Credential Access
+</li>
+<li class="listitem">
 Data Source: Elastic Defend
 </li>
 <li class="listitem">
@@ -102,12 +105,6 @@ Data Source: Auditd Manager
 Resources: Investigation Guide
 </li>
 <li class="listitem">
-Noise: Low
-</li>
-<li class="listitem">
-Performance: Normal
-</li>
-<li class="listitem">
 Rule Type: Event Correlation (EQL)
 </li>
 <li class="listitem">
@@ -118,7 +115,7 @@ Platform: macOS
 </li>
 </ul>
 </div>
-<p><span class="strong strong"><strong>Version</strong></span>: 7</p>
+<p><span class="strong strong"><strong>Version</strong></span>: 9</p>
 <p><span class="strong strong"><strong>Rule authors</strong></span>:</p>
 <div class="ulist itemizedlist">
 <ul class="itemizedlist">
@@ -130,7 +127,7 @@ Elastic
 <p><span class="strong strong"><strong>Rule license</strong></span>: Elastic License v2</p>
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_investigation_guide_1912"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/trap-signals-execution.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_investigation_guide_1957"></a>Investigation guide</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/trap-signals-execution.asciidoc">edit</a></div>
 </div></div></div>
 <pre class="literallayout">## Triage and analysis</pre>
 
@@ -141,12 +138,18 @@ This investigation guide was created using generative AI technology and has been
 </blockquote>
 </div>
 <p><span class="strong strong"><strong>Investigating Trap Signals Execution</strong></span></p>
-<p>This rule flags use of the shell built-in trap to bind commands to POSIX signals, enabling automatic execution when interrupts like SIGINT, SIGHUP, or SIGTERM occur. Attackers commonly embed traps in bash, zsh, or service scripts so pressing Ctrl+C (SIGINT) or a daemon reload (SIGHUP) silently runs a payload—adding a user to sudoers, planting a setuid helper, or launching a reverse shell—achieving persistence or escalation without a direct command invocation.</p>
+<p>This rule flags use of trap to bind commands to POSIX signals and Bash DEBUG traps that persist BASH_COMMAND values. Attackers can use signal handlers for triggered execution or DEBUG traps to record commands and sensitive input entered in a shell.</p>
 <p><span class="strong strong"><strong>Possible investigation steps</strong></span></p>
 <div class="ulist itemizedlist">
 <ul class="itemizedlist">
 <li class="listitem">
 Pull the full trap command and its arguments plus the parent script path, then read the script to see which signals map to which payloads and whether they perform user, permission, or network actions.
+</li>
+<li class="listitem">
+For DEBUG traps, identify the file or command receiving <code class="literal">BASH_COMMAND</code> values, review the captured contents for credentials or other sensitive input, and determine whether the destination was accessed or transferred by another process.
+</li>
+<li class="listitem">
+Determine where the trap was defined, such as an interactive command, shell initialization file, or executed script, and whether it was expected command-auditing or debugging behavior.
 </li>
 <li class="listitem">
 Determine execution context by user and privilege, TTY/session versus systemd or cron, and whether the shell was invoked with sudo or as root to gauge impact if the trap triggers.
@@ -171,6 +174,9 @@ Operations or maintenance scripts legitimately declare trap handlers for SIGTERM
 <li class="listitem">
 Interactive shell customization may set a trap on SIGINT (Ctrl+C) to restore terminal settings or print a message on interruption, resulting in benign trap invocations with SIG* arguments.
 </li>
+<li class="listitem">
+Administrators and developers may use DEBUG traps for command auditing, troubleshooting, or shell instrumentation. Validate the defining script, capture destination, retention controls, and intended users before creating an exception.
+</li>
 </ul>
 </div>
 <p><span class="strong strong"><strong>Response and remediation</strong></span></p>
@@ -181,6 +187,12 @@ Isolate the host or TTY session where a trap binds SIGINT/SIGHUP/SIGTERM to comm
 </li>
 <li class="listitem">
 Edit the identified script or rc file (.bashrc, .zshrc, /etc/profile, systemd unit script) to remove or unset the trap handlers, and delete or quarantine any referenced payload such as a reverse-shell binary, sudoers drop-in, or setuid helper.
+</li>
+<li class="listitem">
+Remove unauthorized DEBUG traps, secure or delete files containing captured commands, and rotate credentials or tokens exposed through <code class="literal">BASH_COMMAND</code>.
+</li>
+<li class="listitem">
+Investigate access to and transfer of the capture destination to determine whether recorded commands or secrets were exfiltrated.
 </li>
 <li class="listitem">
 Restore altered files from a known-good baseline (e.g., /etc/sudoers, unit .service files, shell RCs), revalidate file ownership and permissions, restart impacted services cleanly, and rotate credentials for users touched by the payload.
@@ -200,12 +212,20 @@ Harden by restricting write access to /etc/*rc and service scripts, enforcing de
 
 <div class="section">
 <div class="titlepage"><div><div>
-<div class="position-relative"><h3 class="title"><a id="_rule_query_1983"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/trap-signals-execution.asciidoc">edit</a></div>
+<div class="position-relative"><h3 class="title"><a id="_rule_query_2047"></a>Rule query</h3><a class="edit_me" rel="nofollow" title="Edit this page on GitHub" href="https://github.com/elastic/security-docs/edit/8.19/docs/detections/prebuilt-rules/rule-details/trap-signals-execution.asciidoc">edit</a></div>
 </div></div></div>
 <div class="pre_wrapper lang-js">
 <div class="console_code_copy" title="Copy to clipboard"></div>
-<pre class="programlisting prettyprint lang-js">process where event.type == "start" and event.action in ("exec", "exec_event", "executed", "process_started") and
-process.name == "trap" and process.args : "SIG*"</pre>
+<pre class="programlisting prettyprint lang-js">process where host.os.type in ("linux", "macos") and event.type == "start" and
+event.action in ("exec", "exec_event", "executed", "process_started") and
+(
+  (process.name == "trap" and process.args like "SIG*") or
+  (
+    process.name == "bash" and process.args == "-c" and
+    process.args like "*trap*DEBUG*" and process.args like "*BASH_COMMAND*" and
+    process.args like ("*&gt;*", "*tee *")
+  )
+)</pre>
 </div>
 <p><span class="strong strong"><strong>Framework</strong></span>: MITRE ATT&amp;CK<sup>TM</sup></p>
 <div class="ulist itemizedlist">
@@ -302,6 +322,38 @@ ID: T1546.005
 </li>
 <li class="listitem">
 Reference URL: <a href="https://attack.mitre.org/techniques/T1546/005/" class="ulink" target="_top">https://attack.mitre.org/techniques/T1546/005/</a>
+</li>
+</ul>
+</div>
+</li>
+<li class="listitem">
+<p>Tactic:</p>
+<div class="ulist itemizedlist">
+<ul class="itemizedlist">
+<li class="listitem">
+Name: Credential Access
+</li>
+<li class="listitem">
+ID: TA0006
+</li>
+<li class="listitem">
+Reference URL: <a href="https://attack.mitre.org/tactics/TA0006/" class="ulink" target="_top">https://attack.mitre.org/tactics/TA0006/</a>
+</li>
+</ul>
+</div>
+</li>
+<li class="listitem">
+<p>Technique:</p>
+<div class="ulist itemizedlist">
+<ul class="itemizedlist">
+<li class="listitem">
+Name: Input Capture
+</li>
+<li class="listitem">
+ID: T1056
+</li>
+<li class="listitem">
+Reference URL: <a href="https://attack.mitre.org/techniques/T1056/" class="ulink" target="_top">https://attack.mitre.org/techniques/T1056/</a>
 </li>
 </ul>
 </div>
